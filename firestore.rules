@@ -1,0 +1,432 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isManager() {
+      return isSignedIn() && (
+        ('email' in request.auth.token &&
+         request.auth.token.email == 'sandipphuyal444@gmail.com' &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isVerifiedStaff() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/portal_accounts/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/portal_accounts/$(request.auth.uid)).data.role == 'STAFF' &&
+        get(/databases/$(database)/documents/portal_accounts/$(request.auth.uid)).data.status == 'VERIFIED';
+    }
+
+    function isStaffOrManager() {
+      return isManager() || isVerifiedStaff();
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['userId', 'email', 'displayName', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'email', 'displayName', 'createdAt']) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidRouteItem(data) {
+      return data.keys().hasAll(['origin', 'destination', 'fareNpr', 'serviceHoursLabel', 'durationEstimate', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['origin', 'destination', 'fareNpr', 'serviceHoursLabel', 'durationEstimate', 'active', 'createdAt', 'updatedAt']) &&
+        data.origin is string && data.origin.size() >= 2 && data.origin.size() <= 60 &&
+        data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 60 &&
+        data.fareNpr is int && data.fareNpr >= 100 && data.fareNpr <= 20000 &&
+        data.serviceHoursLabel is string && data.serviceHoursLabel.size() >= 2 && data.serviceHoursLabel.size() <= 120 &&
+        data.durationEstimate is string && data.durationEstimate.size() >= 2 && data.durationEstimate.size() <= 60 &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isOfficialFare(origin, destination, fareNpr) {
+      return (origin == 'Kathmandu' && destination == 'Janakpur' && fareNpr == 1000) ||
+        (origin == 'Janakpur' && destination == 'Kathmandu' && fareNpr == 1000) ||
+        (origin == 'Kathmandu' && destination == 'Bardibas' && fareNpr == 999) ||
+        (origin == 'Bardibas' && destination == 'Kathmandu' && fareNpr == 999) ||
+        (origin == 'Kathmandu' && destination == 'Sindhuli' && fareNpr == 800) ||
+        (origin == 'Sindhuli' && destination == 'Kathmandu' && fareNpr == 800) ||
+        (origin == 'Kathmandu' && destination == 'Khurkot' && fareNpr == 500) ||
+        (origin == 'Bardibas' && destination == 'Khurkot' && fareNpr == 500) ||
+        (origin == 'Sindhuli' && destination == 'Khurkot' && fareNpr == 400);
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+          'routeId', 'origin', 'destination', 'departureDate', 'departureTime',
+          'vehicleCapacity', 'fareNpr', 'bookedSeats', 'blockedSeats',
+          'dispatchOrder', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'routeId', 'origin', 'destination', 'departureDate', 'departureTime',
+          'vehicleCapacity', 'fareNpr', 'bookedSeats', 'blockedSeats',
+          'dispatchOrder', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.routeId is string && data.routeId.size() >= 1 && data.routeId.size() <= 128 &&
+        data.origin is string && data.origin.size() >= 2 && data.origin.size() <= 60 &&
+        data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 60 &&
+        data.departureDate is string && data.departureDate.size() >= 8 && data.departureDate.size() <= 20 &&
+        data.departureTime is string && data.departureTime.size() >= 4 && data.departureTime.size() <= 30 &&
+        data.vehicleCapacity is int && data.vehicleCapacity in [11, 14] &&
+        data.fareNpr is int && data.fareNpr >= 100 && data.fareNpr <= 20000 &&
+        data.bookedSeats is list && data.bookedSeats.size() <= 14 && (data.bookedSeats.size() == 0 || data.bookedSeats[0] is string) &&
+        data.blockedSeats is list && data.blockedSeats.size() <= 14 && (data.blockedSeats.size() == 0 || data.blockedSeats[0] is string) &&
+        data.dispatchOrder is int && data.dispatchOrder >= 1 && data.dispatchOrder <= 999 &&
+        data.status in ['SCHEDULED', 'BOARDING', 'DEPARTED', 'CANCELLED'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'userId', 'pnrCode', 'tripId', 'routeId', 'origin', 'destination',
+          'departureDate', 'departureTime', 'vehicleCapacity', 'seats',
+          'passengerName', 'passengerPhone', 'pickupPoint', 'totalFareNpr',
+          'advancePaidNpr', 'remainingDueNpr', 'paymentMethod', 'paymentReference',
+          'paymentStatus', 'bookingStatus', 'bookedByRole', 'agentCommissionNpr',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'pnrCode', 'tripId', 'routeId', 'origin', 'destination',
+          'departureDate', 'departureTime', 'vehicleCapacity', 'seats',
+          'passengerName', 'passengerPhone', 'pickupPoint', 'totalFareNpr',
+          'advancePaidNpr', 'remainingDueNpr', 'paymentMethod', 'paymentReference',
+          'paymentStatus', 'bookingStatus', 'bookedByRole', 'agentCompanyId',
+          'agentCommissionNpr', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.pnrCode is string && data.pnrCode.size() >= 4 && data.pnrCode.size() <= 32 &&
+        data.tripId is string && data.tripId.size() >= 1 && data.tripId.size() <= 128 &&
+        data.routeId is string && data.routeId.size() >= 1 && data.routeId.size() <= 128 &&
+        data.origin is string && data.origin.size() >= 2 && data.origin.size() <= 60 &&
+        data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 60 &&
+        data.departureDate is string && data.departureDate.size() >= 8 && data.departureDate.size() <= 20 &&
+        data.departureTime is string && data.departureTime.size() >= 4 && data.departureTime.size() <= 30 &&
+        data.vehicleCapacity is int && data.vehicleCapacity in [11, 14] &&
+        data.seats is list && data.seats.size() >= 1 && data.seats.size() <= 14 && data.seats[0] is string &&
+        data.passengerName is string && data.passengerName.size() >= 2 && data.passengerName.size() <= 100 &&
+        data.passengerPhone is string && data.passengerPhone.size() >= 7 && data.passengerPhone.size() <= 25 &&
+        data.pickupPoint is string && data.pickupPoint.size() >= 1 && data.pickupPoint.size() <= 140 &&
+        data.totalFareNpr is int && data.totalFareNpr >= 200 && data.totalFareNpr <= 280000 &&
+        data.advancePaidNpr is int && data.advancePaidNpr >= 200 && data.advancePaidNpr <= data.totalFareNpr &&
+        data.remainingDueNpr is int && data.remainingDueNpr >= 0 && data.remainingDueNpr == (data.totalFareNpr - data.advancePaidNpr) &&
+        data.paymentMethod in ['ESEWA', 'KHALTI', 'CONNECT_IPS', 'CARD', 'CASH_AT_COUNTER'] &&
+        data.paymentReference is string && data.paymentReference.size() >= 4 && data.paymentReference.size() <= 80 &&
+        data.paymentStatus in ['ADVANCE_PAID', 'FULL_PAID', 'REFUNDED'] &&
+        data.bookingStatus in ['CONFIRMED', 'BOARDED', 'CANCELLED'] &&
+        data.bookedByRole in ['PASSENGER', 'AGENT', 'STAFF', 'MANAGER'] &&
+        (!('agentCompanyId' in data) || (data.agentCompanyId is string && data.agentCompanyId.size() <= 40)) &&
+        data.agentCommissionNpr is int && data.agentCommissionNpr >= 0 && data.agentCommissionNpr <= 20000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPortalAccount(data) {
+      return data.keys().hasAll([
+          'userId', 'applicantName', 'applicantEmail', 'phone', 'citizenshipNo',
+          'hubLocation', 'role', 'status', 'commissionPerTicketNpr', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'applicantName', 'applicantEmail', 'phone', 'citizenshipNo',
+          'hubLocation', 'role', 'status', 'idPhotoUri', 'companyId',
+          'portalPasscode', 'commissionPerTicketNpr', 'verifiedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 100 &&
+        data.applicantEmail is string && data.applicantEmail.size() >= 3 && data.applicantEmail.size() <= 160 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25 &&
+        data.citizenshipNo is string && data.citizenshipNo.size() >= 3 && data.citizenshipNo.size() <= 50 &&
+        data.hubLocation in ['Kathmandu', 'Sindhuli', 'Bardibas', 'Janakpur'] &&
+        data.role in ['STAFF', 'AGENT'] &&
+        data.status in ['PENDING', 'VERIFIED', 'REJECTED'] &&
+        (!('idPhotoUri' in data) || (data.idPhotoUri is string && data.idPhotoUri.size() <= 500)) &&
+        (!('companyId' in data) || (data.companyId is string && data.companyId.size() >= 3 && data.companyId.size() <= 40)) &&
+        (!('portalPasscode' in data) || (data.portalPasscode is string && data.portalPasscode.size() >= 4 && data.portalPasscode.size() <= 40)) &&
+        data.commissionPerTicketNpr is int && data.commissionPerTicketNpr >= 0 && data.commissionPerTicketNpr <= 2000 &&
+        (!('verifiedByUid' in data) || (data.verifiedByUid is string && data.verifiedByUid.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVehicleDispatch(data) {
+      return data.keys().hasAll([
+          'tripId', 'hubLocation', 'vehicleNumber', 'driverName', 'driverPhone',
+          'queueOrder', 'dispatchStatus', 'assignedByUid', 'assignedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tripId', 'hubLocation', 'vehicleNumber', 'driverName', 'driverPhone',
+          'queueOrder', 'dispatchStatus', 'assignedByUid', 'assignedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.tripId is string && data.tripId.size() >= 1 && data.tripId.size() <= 128 &&
+        data.hubLocation in ['Kathmandu', 'Sindhuli', 'Bardibas', 'Janakpur'] &&
+        data.vehicleNumber is string && data.vehicleNumber.size() >= 3 && data.vehicleNumber.size() <= 40 &&
+        data.driverName is string && data.driverName.size() >= 2 && data.driverName.size() <= 80 &&
+        data.driverPhone is string && data.driverPhone.size() >= 7 && data.driverPhone.size() <= 25 &&
+        data.queueOrder is int && data.queueOrder >= 1 && data.queueOrder <= 999 &&
+        data.dispatchStatus in ['AVAILABLE', 'ORDERED', 'DISPATCHED'] &&
+        data.assignedByUid is string && data.assignedByUid.size() >= 1 && data.assignedByUid.size() <= 128 &&
+        data.assignedByName is string && data.assignedByName.size() >= 1 && data.assignedByName.size() <= 100 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomerRecord(data) {
+      return data.keys().hasAll([
+          'customerName', 'customerPhone', 'preferredRoute', 'totalBookings',
+          'totalAdvancePaidNpr', 'discountPercent', 'offerNote', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'customerName', 'customerPhone', 'customerEmail', 'preferredRoute', 'totalBookings',
+          'totalAdvancePaidNpr', 'discountPercent', 'offerNote', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100 &&
+        data.customerPhone is string && data.customerPhone.size() >= 7 && data.customerPhone.size() <= 25 &&
+        (!('customerEmail' in data) || (data.customerEmail is string && data.customerEmail.size() <= 160)) &&
+        data.preferredRoute is string && data.preferredRoute.size() >= 2 && data.preferredRoute.size() <= 120 &&
+        data.totalBookings is int && data.totalBookings >= 1 && data.totalBookings <= 10000 &&
+        data.totalAdvancePaidNpr is int && data.totalAdvancePaidNpr >= 0 && data.totalAdvancePaidNpr <= 10000000 &&
+        data.discountPercent is int && data.discountPercent >= 0 && data.discountPercent <= 80 &&
+        data.offerNote is string && data.offerNote.size() <= 300 &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['title', 'message', 'targetAudience', 'priority', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'message', 'targetAudience', 'priority', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 500 &&
+        data.targetAudience in ['ALL', 'PASSENGERS', 'STAFF', 'AGENTS'] &&
+        data.priority in ['NORMAL', 'URGENT', 'OFFER'] &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCompanyConfig(data) {
+      return data.keys().hasAll(['apkDownloadUrl', 'kathmanduPhones', 'bardibasPhone', 'janakpurPhone', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['apkDownloadUrl', 'kathmanduPhones', 'bardibasPhone', 'janakpurPhone', 'updatedByUid', 'updatedAt']) &&
+        data.apkDownloadUrl is string && data.apkDownloadUrl.size() >= 8 && data.apkDownloadUrl.size() <= 400 &&
+        data.kathmanduPhones is list && data.kathmanduPhones.size() >= 1 && data.kathmanduPhones.size() <= 5 && data.kathmanduPhones[0] is string &&
+        data.bardibasPhone is string && data.bardibasPhone.size() >= 7 && data.bardibasPhone.size() <= 25 &&
+        data.janakpurPhone is string && data.janakpurPhone.size() >= 7 && data.janakpurPhone.size() <= 25 &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReel(data) {
+      return data.keys().hasAll(['title', 'caption', 'videoUrl', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'caption', 'videoUrl', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+        data.caption is string && data.caption.size() <= 300 &&
+        data.videoUrl is string && data.videoUrl.size() >= 5 && data.videoUrl.size() <= 500 &&
+        data.active is bool &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isManager());
+      allow list: if isManager();
+      allow create: if isManager() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().userId == uid;
+      allow update: if isManager() && isValidId(uid) && isValidAdminUser(incoming()) && incoming().userId == existing().userId && incoming().createdAt == existing().createdAt;
+      allow delete: if isManager() && isValidId(uid);
+    }
+
+    match /routes/{routeId} {
+      allow get, list: if isSignedIn();
+      allow create: if isManager() && isValidId(routeId) && isValidRouteItem(incoming());
+      allow update: if isManager() && isValidId(routeId) && isValidRouteItem(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['origin', 'destination', 'fareNpr', 'serviceHoursLabel', 'durationEstimate', 'active', 'updatedAt']);
+      allow delete: if isManager() && isValidId(routeId);
+    }
+
+    match /trips/{tripId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(tripId) && isValidTrip(incoming()) && (
+        isStaffOrManager() ||
+        (
+          isSignedIn() &&
+          incoming().status == 'SCHEDULED' &&
+          incoming().blockedSeats.size() == 0 &&
+          incoming().bookedSeats.size() <= incoming().vehicleCapacity &&
+          isOfficialFare(incoming().origin, incoming().destination, incoming().fareNpr)
+        )
+      );
+      allow update: if isSignedIn() && isValidId(tripId) && isValidTrip(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          isStaffOrManager() ||
+          (
+            // Passenger/Agent seat reservation: may ONLY append new seats to bookedSeats and update updatedAt
+            existing().status in ['SCHEDULED', 'BOARDING'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['bookedSeats', 'updatedAt']) &&
+            incoming().bookedSeats.size() > existing().bookedSeats.size() &&
+            incoming().bookedSeats.size() <= existing().vehicleCapacity &&
+            incoming().bookedSeats.hasAll(existing().bookedSeats)
+          )
+        );
+      allow delete: if isManager() && isValidId(tripId);
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (existing().userId == request.auth.uid || isStaffOrManager());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isStaffOrManager());
+      allow create: if isSignedIn() && isValidId(bookingId) && isValidBooking(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().advancePaidNpr >= 200 &&
+        incoming().bookingStatus == 'CONFIRMED' &&
+        exists(/databases/$(database)/documents/trips/$(incoming().tripId));
+      allow update: if isSignedIn() && isValidId(bookingId) && isValidBooking(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isStaffOrManager() ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().bookingStatus == 'CONFIRMED' &&
+            incoming().bookingStatus == 'CANCELLED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'updatedAt'])
+          )
+        );
+      allow delete: if isManager() && isValidId(bookingId);
+    }
+
+    match /portal_accounts/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isManager());
+      allow list: if isManager();
+      allow create: if isSignedIn() && isValidId(uid) && request.auth.uid == uid &&
+        isValidPortalAccount(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().commissionPerTicketNpr == 0 &&
+        !('companyId' in incoming()) &&
+        !('portalPasscode' in incoming()) &&
+        !('verifiedByUid' in incoming());
+      allow update: if isValidId(uid) && isValidPortalAccount(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          (
+            isManager() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'applicantName', 'phone', 'citizenshipNo', 'hubLocation', 'role',
+              'status', 'companyId', 'portalPasscode', 'commissionPerTicketNpr',
+              'verifiedByUid', 'updatedAt'
+            ])
+          ) ||
+          (
+            isSignedIn() &&
+            request.auth.uid == uid &&
+            existing().status == 'REJECTED' &&
+            incoming().status == 'PENDING' &&
+            incoming().commissionPerTicketNpr == 0 &&
+            !('companyId' in incoming()) &&
+            !('portalPasscode' in incoming()) &&
+            (!('verifiedByUid' in incoming()) || ('verifiedByUid' in existing() && incoming().verifiedByUid == existing().verifiedByUid))
+          )
+        );
+      allow delete: if isManager() && isValidId(uid);
+    }
+
+    match /vehicle_dispatches/{tripId} {
+      // Strictly Staff and Manager only: passengers and agents never see vehicle numbers
+      allow get, list: if isStaffOrManager();
+      allow create: if isStaffOrManager() && isValidId(tripId) && isValidVehicleDispatch(incoming()) &&
+        incoming().tripId == tripId &&
+        incoming().assignedByUid == request.auth.uid;
+      allow update: if isStaffOrManager() && isValidId(tripId) && isValidVehicleDispatch(incoming()) &&
+        incoming().tripId == existing().tripId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'hubLocation', 'vehicleNumber', 'driverName', 'driverPhone',
+          'queueOrder', 'dispatchStatus', 'assignedByUid', 'assignedByName', 'updatedAt'
+        ]);
+      allow delete: if isManager() && isValidId(tripId);
+    }
+
+    match /customer_records/{recordId} {
+      // Only Manager can read, list, update offers/discounts, or delete saved customer details
+      allow get, list: if isManager();
+      allow create: if isSignedIn() && isValidId(recordId) && isValidCustomerRecord(incoming()) && (
+        isManager() ||
+        (incoming().createdByUid == request.auth.uid && incoming().discountPercent == 0)
+      );
+      allow update: if isManager() && isValidId(recordId) && isValidCustomerRecord(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'customerName', 'customerPhone', 'customerEmail', 'preferredRoute',
+          'totalBookings', 'totalAdvancePaidNpr', 'discountPercent', 'offerNote', 'updatedAt'
+        ]);
+      allow delete: if isManager() && isValidId(recordId);
+    }
+
+    match /notifications/{notifId} {
+      allow get, list: if isSignedIn();
+      allow create: if isManager() && isValidId(notifId) && isValidNotification(incoming()) &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isManager() && isValidId(notifId) && isValidNotification(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'targetAudience', 'priority', 'updatedAt']);
+      allow delete: if isManager() && isValidId(notifId);
+    }
+
+    match /company_settings/{configId} {
+      allow get, list: if isSignedIn();
+      allow create: if isManager() && isValidId(configId) && isValidCompanyConfig(incoming()) &&
+        incoming().updatedByUid == request.auth.uid;
+      allow update: if isManager() && isValidId(configId) && isValidCompanyConfig(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'apkDownloadUrl', 'kathmanduPhones', 'bardibasPhone', 'janakpurPhone', 'updatedByUid', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /reels/{reelId} {
+      allow get, list: if isSignedIn();
+      allow create: if isManager() && isValidId(reelId) && isValidReel(incoming()) &&
+        incoming().createdByUid == request.auth.uid;
+      allow update: if isManager() && isValidId(reelId) && isValidReel(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'videoUrl', 'active', 'updatedAt']);
+      allow delete: if isManager() && isValidId(reelId);
+    }
+  }
+}

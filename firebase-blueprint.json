@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized company manager identity record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the manager." },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "email", "displayName", "createdAt"]
+    },
+    "RouteItem": {
+      "title": "RouteItem",
+      "description": "EV van transit route and fare rule managed by Royal Bijay Killa Yatayat.",
+      "type": "object",
+      "properties": {
+        "origin": { "type": "string", "enum": ["Kathmandu", "Sindhuli", "Bardibas", "Janakpur", "Khurkot"] },
+        "destination": { "type": "string", "enum": ["Kathmandu", "Sindhuli", "Bardibas", "Janakpur", "Khurkot"] },
+        "fareNpr": { "type": "integer" },
+        "serviceHoursLabel": { "type": "string" },
+        "durationEstimate": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["origin", "destination", "fareNpr", "serviceHoursLabel", "durationEstimate", "active", "createdAt", "updatedAt"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "Scheduled 11-seater or 14-seater EV van departure with real-time seat occupancy. Never exposes vehicle registration number.",
+      "type": "object",
+      "properties": {
+        "routeId": { "type": "string" },
+        "origin": { "type": "string" },
+        "destination": { "type": "string" },
+        "departureDate": { "type": "string" },
+        "departureTime": { "type": "string" },
+        "vehicleCapacity": { "type": "integer" },
+        "fareNpr": { "type": "integer" },
+        "bookedSeats": { "type": "array", "description": "Confirmed seat codes (max 14)" },
+        "blockedSeats": { "type": "array", "description": "Staff-reserved/blocked seat codes (max 14)" },
+        "dispatchOrder": { "type": "integer" },
+        "status": { "type": "string", "enum": ["SCHEDULED", "BOARDING", "DEPARTED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["routeId", "origin", "destination", "departureDate", "departureTime", "vehicleCapacity", "fareNpr", "bookedSeats", "blockedSeats", "dispatchOrder", "status", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Passenger or agent ticket reservation confirmed after minimum Rs. 200 advance payment.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "pnrCode": { "type": "string" },
+        "tripId": { "type": "string" },
+        "routeId": { "type": "string" },
+        "origin": { "type": "string" },
+        "destination": { "type": "string" },
+        "departureDate": { "type": "string" },
+        "departureTime": { "type": "string" },
+        "vehicleCapacity": { "type": "integer" },
+        "seats": { "type": "array" },
+        "passengerName": { "type": "string" },
+        "passengerPhone": { "type": "string" },
+        "pickupPoint": { "type": "string" },
+        "totalFareNpr": { "type": "integer" },
+        "advancePaidNpr": { "type": "integer" },
+        "remainingDueNpr": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["ESEWA", "KHALTI", "CONNECT_IPS", "CARD", "CASH_AT_COUNTER"] },
+        "paymentReference": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["ADVANCE_PAID", "FULL_PAID", "REFUNDED"] },
+        "bookingStatus": { "type": "string", "enum": ["CONFIRMED", "BOARDED", "CANCELLED"] },
+        "bookedByRole": { "type": "string", "enum": ["PASSENGER", "AGENT", "STAFF", "MANAGER"] },
+        "agentCompanyId": { "type": "string" },
+        "agentCommissionNpr": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId", "pnrCode", "tripId", "routeId", "origin", "destination",
+        "departureDate", "departureTime", "vehicleCapacity", "seats",
+        "passengerName", "passengerPhone", "pickupPoint", "totalFareNpr",
+        "advancePaidNpr", "remainingDueNpr", "paymentMethod", "paymentReference",
+        "paymentStatus", "bookingStatus", "bookedByRole", "agentCommissionNpr",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PortalAccount": {
+      "title": "PortalAccount",
+      "description": "Company verification application and manager-issued ID/passcode for Staff and Agents.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "applicantName": { "type": "string" },
+        "applicantEmail": { "type": "string" },
+        "phone": { "type": "string" },
+        "citizenshipNo": { "type": "string" },
+        "hubLocation": { "type": "string", "enum": ["Kathmandu", "Sindhuli", "Bardibas", "Janakpur"] },
+        "role": { "type": "string", "enum": ["STAFF", "AGENT"] },
+        "status": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED"] },
+        "idPhotoUri": { "type": "string" },
+        "companyId": { "type": "string" },
+        "portalPasscode": { "type": "string" },
+        "commissionPerTicketNpr": { "type": "integer" },
+        "verifiedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId", "applicantName", "applicantEmail", "phone", "citizenshipNo",
+        "hubLocation", "role", "status", "commissionPerTicketNpr", "createdAt", "updatedAt"
+      ]
+    },
+    "VehicleDispatch": {
+      "title": "VehicleDispatch",
+      "description": "Staff & Manager only dispatch record storing private vehicle registration numbers and hub order queue.",
+      "type": "object",
+      "properties": {
+        "tripId": { "type": "string" },
+        "hubLocation": { "type": "string", "enum": ["Kathmandu", "Sindhuli", "Bardibas", "Janakpur"] },
+        "vehicleNumber": { "type": "string" },
+        "driverName": { "type": "string" },
+        "driverPhone": { "type": "string" },
+        "queueOrder": { "type": "integer" },
+        "dispatchStatus": { "type": "string", "enum": ["AVAILABLE", "ORDERED", "DISPATCHED"] },
+        "assignedByUid": { "type": "string" },
+        "assignedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "tripId", "hubLocation", "vehicleNumber", "driverName", "driverPhone",
+        "queueOrder", "dispatchStatus", "assignedByUid", "assignedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "CustomerRecord": {
+      "title": "CustomerRecord",
+      "description": "Manager-only saved customer details for future offers and loyalty discounts.",
+      "type": "object",
+      "properties": {
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "preferredRoute": { "type": "string" },
+        "totalBookings": { "type": "integer" },
+        "totalAdvancePaidNpr": { "type": "integer" },
+        "discountPercent": { "type": "integer" },
+        "offerNote": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "customerName", "customerPhone", "preferredRoute", "totalBookings",
+        "totalAdvancePaidNpr", "discountPercent", "offerNote", "createdByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Company broadcast notification managed by the Manager.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "targetAudience": { "type": "string", "enum": ["ALL", "PASSENGERS", "STAFF", "AGENTS"] },
+        "priority": { "type": "string", "enum": ["NORMAL", "URGENT", "OFFER"] },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["title", "message", "targetAudience", "priority", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CompanyConfig": {
+      "title": "CompanyConfig",
+      "description": "Manager-configurable APK download URL and hub contact numbers.",
+      "type": "object",
+      "properties": {
+        "apkDownloadUrl": { "type": "string" },
+        "kathmanduPhones": { "type": "array" },
+        "bardibasPhone": { "type": "string" },
+        "janakpurPhone": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["apkDownloadUrl", "kathmanduPhones", "bardibasPhone", "janakpurPhone", "updatedByUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Manager identity documents."
+    },
+    "/routes/{routeId}": {
+      "schema": { "$ref": "#/entities/RouteItem" },
+      "description": "Active EV transit routes and NPR fare matrix."
+    },
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Scheduled 11-seater and 14-seater EV departures with live seat status."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Passenger and agent ticket bookings."
+    },
+    "/portal_accounts/{uid}": {
+      "schema": { "$ref": "#/entities/PortalAccount" },
+      "description": "Staff and agent verification applications and manager-issued credentials."
+    },
+    "/vehicle_dispatches/{tripId}": {
+      "schema": { "$ref": "#/entities/VehicleDispatch" },
+      "description": "Staff and manager vehicle number assignment and hub dispatch queue."
+    },
+    "/customer_records/{recordId}": {
+      "schema": { "$ref": "#/entities/CustomerRecord" },
+      "description": "Manager-only saved customer profiles for offers and discounts."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Company-wide notifications and alerts."
+    },
+    "/company_settings/{configId}": {
+      "schema": { "$ref": "#/entities/CompanyConfig" },
+      "description": "Global company contacts and APK download QR URL."
+    }
+  }
+}

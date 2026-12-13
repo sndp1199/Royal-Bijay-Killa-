@@ -1,0 +1,6 @@
+{
+  "name": "Royal Bijay Killa",
+  "description": "EV van seat booking, staff dispatch, agent portal, and manager dashboard for Royal Bijay Killa Yatayat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
